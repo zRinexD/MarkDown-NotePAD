@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Markdown Editor Bi-Direccional</title>
+
+    <!-- Librerías Externas -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script src="https://unpkg.com/turndown/dist/turndown.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+
+    <style>
+        :root {
+            --bg-dark: #1e1e1e;
+            --bg-light: #ffffff;
+            --toolbar-bg: #2d333b;
+            --border-color: #444;
+            --accent-color: #4a9eff;
+            --danger-color: #d73a49;
+            --text-editor: #e0e0e0;
+            --text-preview: #24292e;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            background-color: var(--bg-dark);
+            color: white;
+            overflow: hidden;
+        }
+
+        /* --- TOOLBAR --- */
+        .toolbar {
+            height: 50px;
+            background-color: var(--toolbar-bg);
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            align-items: center;
+            padding: 0 15px;
+            gap: 10px;
+            flex-shrink: 0;
+        }
+
+        .tool-group {
+            display: flex;
+            gap: 5px;
+            padding-right: 15px;
+            margin-right: 10px;
+            border-right: 1px solid #555;
+        }
+        .tool-group:last-of-type { border: none; }
+        .spacer { flex: 1; }
+
+        .btn {
+            background: transparent;
+            border: 1px solid transparent;
+            color: #ccc;
+            padding: 5px 10px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: bold;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: 0.2s;
+        }
+        .btn:hover { background-color: rgba(255,255,255,0.1); color: white; }
+
+        /* Botones especiales */
+        .btn-reset { color: var(--danger-color); }
+        .btn-reset:hover { background-color: rgba(215, 58, 73, 0.2); }
+
+        .btn-mode {
+            background-color: var(--accent-color);
+            color: white;
+            font-weight: 600;
+        }
+        .btn-mode:hover { background-color: #3b8ce0; }
+
+        /* --- CONTAINER PRINCIPAL --- */
+        .workspace {
+            flex: 1;
+            position: relative;
+            overflow: hidden;
+        }
+
+        /* CONFIGURACIÓN DE PANTALLA ÚNICA */
+        #editor, #preview {
+            width: 100%;
+            height: 100%;
+            border: none;
+            padding: 40px;
+            box-sizing: border-box;
+            position: absolute;
+            top: 0;
+            left: 0;
+            overflow-y: auto;
+        }
+
+        /* --- EDITOR DE CÓDIGO --- */
+        #editor {
+            background-color: var(--bg-dark);
+            color: var(--text-editor);
+            font-family: 'Consolas', 'Monaco', monospace;
+            font-size: 16px;
+            resize: none;
+            outline: none;
+            line-height: 1.6;
+            z-index: 20; /* Editor arriba por defecto */
+        }
+
+        /* --- VISTA PREVIA --- */
+        #preview {
+            background-color: var(--bg-light);
+            color: var(--text-preview);
+            z-index: 10;
+            display: none; /* Oculto inicialmente */
+        }
+
+        /* Al activar vista previa, le permitimos escritura */
+        #preview[contenteditable="true"] {
+            outline: none;
+        }
+
+        /* CLASES DE VISIBILIDAD */
+        .mode-editor #editor { display: block; }
+        .mode-editor #preview { display: none; }
+
+        .mode-preview #editor { display: none; }
+        .mode-preview #preview { display: block; }
+
+        /* --- ESTILOS MARKDOWN PREVIEW --- */
+        #preview h1, #preview h2 { border-bottom: 1px solid #eaecef; padding-bottom: .3em; }
+        #preview code { font-family: Consolas, monospace; background: rgba(27,31,35,0.05); padding: 0.2em 0.4em; border-radius: 3px; }
+        #preview pre { background: #282c34; padding: 16px; overflow: auto; border-radius: 6px; position: relative; }
+        #preview pre code { background: transparent; color: #abb2bf; padding: 0; display: block; }
+        #preview blockquote { border-left: 4px solid #dfe2e5; color: #6a737d; margin: 0; padding: 0 1em; }
+        #preview img { max-width: 100%; }
+
+        /* --- COPY BUTTON STYLES --- */
+        .code-container { position: relative; margin-bottom: 1em; }
+        .copy-btn {
+            position: absolute;
+            top: 5px; right: 5px;
+            background: rgba(255,255,255,0.1);
+            color: #ddd; border: 1px solid #555;
+            padding: 4px 8px; border-radius: 4px;
+            font-size: 12px; cursor: pointer; user-select: none;
+        }
+        .copy-btn:hover { background: rgba(255,255,255,0.2); color: #fff; }
+
+    </style>
+</head>
+<body class="mode-editor"> <!-- Empieza en modo Editor -->
+
+    <div class="toolbar">
+        <!-- Formato -->
+        <div class="tool-group">
+            <button class="btn" onclick="applyFormat('**', '**')"><b>B</b></button>
+            <button class="btn" onclick="applyFormat('*', '*')"><i>I</i></button>
+            <button class="btn" onclick="applyFormat('~~', '~~')"><s>S</s></button>
+        </div>
+        <div class="tool-group">
+            <button class="btn" onclick="applyFormat('# ', '')">H1</button>
+            <button class="btn" onclick="applyFormat('## ', '')">H2</button>
+            <button class="btn" onclick="applyFormat('```\n', '\n```')">&lt;/&gt;</button>
+        </div>
+
+        <div class="spacer"></div>
+
+        <!-- Botón Reset -->
+        <button class="btn btn-reset" onclick="resetEditor()" title="Borrar todo">
+            🗑️ Reset
+        </button>
+
+        <!-- Botón Toggle Modo -->
+        <button class="btn btn-mode" id="toggleBtn" onclick="toggleMode()">
+            👁️ Ver / Editar
+        </button>
+    </div>
+
+    <div class="workspace">
+        <!-- Input Markdown -->
+        <textarea id="editor" placeholder="Escribe tu Markdown aquí..."></textarea>
+
+        <!-- Input/Output Preview (ContentEditable para permitir escribir) -->
+        <div id="preview" contenteditable="true" spellcheck="false"></div>
+    </div>
+
+    <script>
+        /* REFERENCIAS */
+        const editor = document.getElementById('editor');
+        const preview = document.getElementById('preview');
+        const toggleBtn = document.getElementById('toggleBtn');
+        const body = document.body;
+
+        /* SERVICIOS */
+        // Configurar conversión Markdown -> HTML
+        marked.setOptions({
+            breaks: true,
+            highlight: function(code, lang) {
+                const language = hljs.getLanguage(lang) ? lang : 'plaintext';
+                return hljs.highlight(code, { language }).value;
+            }
+        });
+
+        // Configurar conversión HTML -> Markdown (para escribir en el preview)
+        const turndownService = new TurndownService({
+            headingStyle: 'atx',
+            codeBlockStyle: 'fenced'
+        });
+
+        /* --- 1. LÓGICA DE ACTUALIZACIÓN --- */
+
+        // Cuando escribes en el EDITOR (Markdown) -> Actualiza la Preview en memoria
+        editor.addEventListener('input', () => {
+            renderPreview();
+        });
+
+        function renderPreview() {
+            // Convierte Markdown a HTML
+            const html = marked.parse(editor.value);
+            preview.innerHTML = html;
+            addCopyButtons(); // Reinicializa botones de copia
+        }
+
+        // Cuando escribes en el PREVIEW (HTML) -> Actualiza el Editor
+        // Usamos un debounce ligero para no saturar
+        let debounceTimer;
+        preview.addEventListener('input', () => {
+            clearTimeout(debounceTimer);
+            debounceTimer = setTimeout(() => {
+                // Convertir HTML visual de vuelta a Markdown
+                const markdown = turndownService.turndown(preview.innerHTML);
+                editor.value = markdown;
+            }, 200); // 200ms de espera
+        });
+
+        /* --- 2. CAMBIO DE MODO --- */
+        function toggleMode() {
+            const isEditorMode = body.classList.contains('mode-editor');
+
+            if (isEditorMode) {
+                // Pasando a VISTA PREVIA
+                renderPreview(); // Asegurar que está actualizado
+                body.classList.replace('mode-editor', 'mode-preview');
+                toggleBtn.innerHTML = "✏️ Volver al Editor";
+                toggleBtn.style.backgroundColor = "#28a745";
+            } else {
+                // Pasando a EDITOR
+                // Al volver, el texto ya debería estar sincronizado gracias al evento 'input' del preview
+                body.classList.replace('mode-preview', 'mode-editor');
+                toggleBtn.innerHTML = "👁️ Ver / Editar";
+                toggleBtn.style.backgroundColor = "var(--accent-color)";
+                editor.focus();
+            }
+        }
+
+        /* --- 3. FUNCIONES DE BOTONES --- */
+
+        // Aplicar negrita, cursiva, etc.
+        function applyFormat(prefix, suffix) {
+            // Si estamos en preview, forzamos volver al editor para formatear con precisión
+            if (body.classList.contains('mode-preview')) toggleMode();
+
+            const start = editor.selectionStart;
+            const end = editor.selectionEnd;
+            const text = editor.value;
+            const selection = text.substring(start, end);
+
+            // Reemplaza texto seleccionado
+            const newText = prefix + selection + suffix;
+            editor.setRangeText(newText, start, end, 'select');
+            editor.focus();
+
+            // Actualizar vista interna
+            renderPreview();
+        }
+
+        // Borrar todo
+        function resetEditor() {
+            if(confirm("¿Estás seguro de borrar todo?")) {
+                editor.value = "";
+                preview.innerHTML = "";
+            }
+        }
+
+        // Botones de Copiar Código
+        function addCopyButtons() {
+            const pres = preview.querySelectorAll('pre');
+            pres.forEach(pre => {
+                // Evitar procesar dos veces si el usuario sigue escribiendo
+                if (pre.parentNode.classList.contains('code-container')) return;
+
+                const wrapper = document.createElement('div');
+                wrapper.className = 'code-container';
+                pre.parentNode.insertBefore(wrapper, pre);
+                wrapper.appendChild(pre);
+
+                // Botón se inserta fuera del contentEditable para que Turndown no intente convertirlo a MD
+                wrapper.setAttribute('contenteditable', 'false'); // Protege el bloque del editor visual
+                pre.setAttribute('contenteditable', 'true'); // Devuelve el control al código
+
+                const btn = document.createElement('button');
+                btn.className = 'copy-btn';
+                btn.innerText = 'Copiar';
+
+                btn.addEventListener('click', (e) => {
+                    e.stopPropagation(); // Evita que se active edición al clickear
+                    const code = pre.querySelector('code').innerText;
+                    navigator.clipboard.writeText(code).then(() => {
+                        const original = btn.innerText;
+                        btn.innerText = 'Copiado';
+                        setTimeout(() => btn.innerText = original, 2000);
+                    });
+                });
+
+                wrapper.appendChild(btn);
+            });
+        }
+
+        /* INICIO */
+        // Dejamos el editor vacío al inicio (limpiar cache de navegadores a veces)
+        editor.value = "";
+    </script>
+</body>
+</html>
